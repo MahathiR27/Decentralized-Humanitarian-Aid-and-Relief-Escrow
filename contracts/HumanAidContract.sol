@@ -1,7 +1,7 @@
 //SPDX-License-Identifier: MIT
-pragma solidity ^0.8.19;
+pragma solidity >=0.7.0 <0.9.0;
 
-contract HumanitarianAid {
+contract HumanAidContract {
     enum roles {
         UN_Arbiter,
         Donor,
@@ -108,6 +108,11 @@ contract HumanitarianAid {
         uint256 indexed missionId,
         bool agencyFault,
         address indexed arbiter
+    );
+
+    event feesWithdrawn(
+        address indexed arbiter, 
+        uint256 amount
     );
 
     ///////////////////////////////////////////// MODIFIER FOR FUNCTIONS /////////////////////////////////////////////////
@@ -364,6 +369,21 @@ contract HumanitarianAid {
         }
 
         emit disputedResolved(_missionId, _agencyFault, msg.sender);
+    }
+
+    ///////////////////////////////////////////// RESOLVE_DISPUTE /////////////////////////////////////////////////
+
+    function unWithdraw() external 
+        onlyArbiter {
+            
+        uint256 amount = totalFees;
+
+        totalFees = 0;
+
+        (bool success, ) = payable(unArbiter).call{value: amount}("");
+        require(success, "Free transfer failed");
+
+        emit feesWithdrawn(unArbiter, amount);
     }
 
     ///////////////////////////////////////////// GET_MISSION_INFO /////////////////////////////////////////////////

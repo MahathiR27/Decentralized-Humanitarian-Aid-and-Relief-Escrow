@@ -2,7 +2,11 @@
   "permissions": {
     "allow": [
       "Bash(npm install:*)",
-      "Bash(npx vite:*)"
+      "Bash(npx vite:*)",
+      "Bash(node -e \"const {ethers}=require\\('ethers'\\); console.log\\(ethers.version\\)\")",
+      "Bash(npx --yes node -e \"import\\('ethers'\\).then\\(m=>console.log\\(m.ethers.version\\)\\)\")",
+      "Bash(xargs sed *)",
+      "Bash(python3 -c \"import json,sys; d=json.load\\(sys.stdin\\); print\\(list\\(d['networks'].keys\\(\\)\\)\\)\")"
     ]
   }
 }

@@ -1,3 +1,5 @@
 /node_modules/
 *.pdf
 TUTORIAL.md
+claude.md
+/.claude/

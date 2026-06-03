@@ -1,22 +1,138 @@
-# Decentralized Humanitarian Aid and Relief Escrow
+# Decentralized Humanitarian Aid & Relief Escrow
 
-A decentralized application (DApp) built with Truffle, Ganache, MetaMask, and React. Donors post missions, relief agencies bid on them, funds are held in escrow on-chain, and released only after verified delivery. Disputes are resolved by a UN Arbiter role.
+A blockchain-based escrow system for coordinating international disaster relief in conflict zones. Donors post aid missions, relief agencies bid on them, and funds are held locked in a smart contract — released only after verified delivery. Disputes are resolved by an on-chain UN Arbiter.
+
+Built as a university project using Solidity, Truffle, Ganache, MetaMask, and React.
+
+---
+
+## Problem Context
+
+In active conflict zones, traditional banking infrastructure collapses and international supply chains break down. Donors cannot trust that their funds will reach the intended aid workers, and relief agencies have no guarantee of payment if a donor later disputes a completed delivery.
+
+This DApp replaces that trust with code. Funds are locked in an Ethereum escrow contract the moment a donor chooses an agency. The contract enforces every rule — fee deductions, reputation changes, dispute outcomes — without any central authority.
+
+---
+
+## System Roles
+
+| Role | Description |
+|---|---|
+| **UN_Arbiter** | The contract deployer. Resolves disputed missions and withdraws accumulated platform fees. Cannot be registered by anyone — assigned at deploy time. |
+| **Donor** | Posts aid missions with a category, region, and max budget. Reviews agency bids, selects one, and locks funds in escrow. Approves delivery or raises a dispute. |
+| **Relief_Agency** | Bids on pending missions with an operational cost. Executes the delivery and marks it complete. Requires a reputation score ≥ 40 to bid. |
+
+---
+
+## Mission Lifecycle
+
+```
+[Donor] postMission
+    ↓  (status: Pending)
+[Agency] submitPledge  ← multiple agencies can bid
+    ↓
+[Donor] fundMission    ← selects one agency, locks ETH in contract
+    ↓  (status: In_Transit)
+[Agency] completeDelivery
+    ↓
+[Donor] approveDelivery ──────────────────→ _processPayout → agency paid
+    ↓  (status: Delivered)                  agency reputation +15
+
+     OR
+
+[Donor] disputeMission
+    ↓  (status: Disputed)
+[UN_Arbiter] resolveDispute
+    ├─ agencyFault=true  → 100% refunded to donor, agency reputation −30
+    └─ agencyFault=false → agency paid (minus fee), false alarm
+    ↓  (status: Resolved)
+```
+
+---
+
+## Smart Contract Functions
+
+| Function | Who Can Call | What It Does |
+|---|---|---|
+| `registerUser(name, role)` | Anyone unregistered | Creates a user profile. Agencies start with reputation 100. Cannot register as UN_Arbiter. |
+| `postMission(category, maxBudget, region)` | Donor | Creates a new Pending mission. |
+| `submitPledge(missionId, bidAmount)` | Agency (rep ≥ 40) | Submits a bid on a Pending mission. Bid must not exceed `maxBudget`. One bid per agency per mission. |
+| `fundMission(missionId, agencyAddress)` | Mission's Donor | Selects an agency pledge and locks the exact ETH amount. Excess is refunded. Status → In_Transit. |
+| `completeDelivery(missionId)` | Selected Agency | Marks the mission as physically delivered. |
+| `approveDelivery(missionId)` | Mission's Donor | Confirms delivery, triggers payout, status → Delivered. |
+| `disputeMission(missionId)` | Mission's Donor | Escalates to arbiter, status → Disputed. |
+| `resolveDispute(missionId, agencyFault)` | UN_Arbiter | Settles the dispute. Agency fault refunds donor; false alarm pays agency. Status → Resolved. |
+| `unWithdraw()` | UN_Arbiter | Transfers accumulated platform fees to the arbiter wallet. |
+| `getMissionInfo(missionId)` | Anyone | Returns all fields of a mission. |
+| `getMissionPledges(missionId)` | Anyone | Returns all pledges (agency addresses, bid amounts, active flags) for a mission. |
+
+### Fee Structure
+
+Deducted automatically by `_processPayout` on every successful delivery:
+
+- Mission value **< 2 ETH** → **2% fee** kept in contract
+- Mission value **≥ 2 ETH** → **1% fee** kept in contract
+
+Fees accumulate in `totalFees` and are withdrawn by the arbiter via `unWithdraw()`.
+
+### Reputation System
+
+- Relief Agencies start at **100**
+- Successful delivery (donor approves): **+15**
+- Dispute ruled agency's fault: **−30**
+- Falling below **40** disables bidding on new missions
+
+---
+
+## DApp Features
+
+### Role-Based Dashboard
+
+The UI detects the active MetaMask account and shows the correct view automatically. Unregistered wallets see a registration form.
+
+### Global Mission Feed
+
+All Pending missions are displayed, sortable by highest max budget and filterable by category or region. Data is fetched directly from the blockchain — no database.
+
+### Donor Panel
+
+- Post new missions (category, region, max budget)
+- View bids received on each mission
+- Fund a mission by selecting an agency (triggers MetaMask payment)
+- Approve delivery or raise a dispute once the agency marks it done
+
+### Agency Panel
+
+- Browse and bid on Pending missions from the Mission Feed
+- View funded missions (In_Transit) assigned to the connected wallet
+- Mark missions as delivered once aid reaches the conflict zone
+- Reputation score displayed with a warning if approaching the 40-point cutoff
+
+### UN_Arbiter Panel
+
+- Lists all Disputed missions
+- Two resolution actions: refund donor (agency fault) or pay agency (false alarm)
+- Treasury display showing total accumulated platform fees with a withdraw button
+
+### Auto-Refresh
+
+The UI subscribes to new Ganache blocks and re-fetches all mission data automatically. No manual page refresh needed when another account takes an action.
 
 ---
 
 ## Prerequisites
 
-- Node v18.15.0 via nvm (see tutorial.md Section-1)
+- Node.js v18+ (v18.15.0 recommended via nvm)
 - Truffle v5.11.5 — `npm install -g truffle`
-- Ganache GUI — configured with **Port 8545**
-- MetaMask browser extension — add network manually: RPC `http://127.0.0.1:8545`, Chain ID `1337`
+- Ganache GUI — configured with **Port 8545** and **Chain ID 1337**
+- MetaMask browser extension — add network: RPC `http://127.0.0.1:8545`, Chain ID `1337`
 
 ---
 
 ## Running the Project
 
 ```bash
-# 1. Start Ganache GUI (port 8545)
+# 1. Start Ganache GUI (port 8545, chain ID 1337)
 
 # 2. Deploy the contract
 truffle migrate --reset
@@ -29,21 +145,21 @@ npm run dev
 # → http://localhost:5173
 ```
 
-> After every `truffle migrate --reset`, restart `npm run dev` so the new contract address is picked up.
+> After every `truffle migrate --reset`, restart `npm run dev` so the new contract address is picked up from `build/contracts/HumanAidContract.json`.
+
+Import a Ganache private key into MetaMask to interact as the UN_Arbiter (the first Ganache account), or import other accounts to act as Donors and Agencies.
 
 ---
 
 ## How MetaMask and Ganache Connect
 
-This project replaces the tutorial's `web3.min.js` + `TruffleContract` globals with the **ethers.js v6** npm package. The connection flow is:
-
 1. User clicks **Connect MetaMask** in the browser.
 2. `ethers.BrowserProvider(window.ethereum)` wraps MetaMask's injected provider.
-3. `getSigner()` prompts MetaMask to request account access (`eth_requestAccounts`).
+3. `getSigner()` prompts MetaMask to request account access.
 4. The frontend dynamically imports `build/contracts/HumanAidContract.json` (generated by `truffle migrate`) to get the ABI and deployed address.
 5. `ethers.Contract(address, abi, signer)` creates the contract instance used for all on-chain calls.
-6. MetaMask signs every transaction — no private keys are ever in the frontend code.
-7. `provider.on('block', fetchAll)` re-fetches all mission data on every new Ganache block, keeping the UI in sync automatically.
+6. MetaMask signs every transaction — no private keys exist in the frontend code.
+7. `provider.on('block', fetchAll)` re-fetches all mission data on every new block.
 
 When MetaMask switches accounts, `accountsChanged` fires and the app reconnects automatically.
 
@@ -52,147 +168,54 @@ When MetaMask switches accounts, `accountsChanged` fires and the app reconnects 
 ## Project Structure
 
 ```
+contracts/
+└── HumanAidContract.sol   # The escrow smart contract
+
+migrations/
+└── 2_deploy_contracts.js  # Truffle deployment script
+
 src/
-├── index.html          # Vite entry — loads React app only, no script tags
-├── index.css           # Tailwind + DaisyUI base styles, system font stack
-├── main.jsx            # React root — mounts Web3Provider + App + Toaster
-├── App.jsx             # Root component — routing logic by role
+├── index.html             # Vite entry point
+├── index.css              # Tailwind + DaisyUI base styles
+├── main.jsx               # React root — mounts Web3Provider + App + Toaster
+├── App.jsx                # Routing logic by role
 │
 ├── lib/
-│   ├── web3.jsx        # Web3 context: MetaMask connection, contract instance, user state
-│   ├── tx.js           # sendTx helper: wraps contract calls, toast feedback, tx.wait()
-│   └── constants.js    # ROLES, STATUS, STATUS_LABELS, STATUS_BADGE enums
+│   ├── web3.jsx           # Web3 context: MetaMask, contract instance, user state
+│   ├── tx.js              # sendTx helper: wraps contract calls with toast feedback
+│   └── constants.js       # ROLES, STATUS, STATUS_LABELS enums (mirrors contract)
 │
 ├── hooks/
-│   └── useMissions.js  # Fetches all missions from chain, auto-refreshes on new blocks
+│   └── useMissions.js     # Fetches all missions from chain, auto-refreshes on new blocks
 │
 ├── pages/
-│   ├── ConnectWallet.jsx   # Shown when no wallet is connected
-│   ├── RegisterPage.jsx    # Shown when connected but not registered
-│   ├── DonorPage.jsx       # Donor dashboard: post missions, view pledges, fund, approve/dispute
-│   ├── AgencyPage.jsx      # Agency dashboard: view assigned missions, mark delivered
-│   └── ArbiterPage.jsx     # Arbiter panel: treasury, resolve disputes
+│   ├── ConnectWallet.jsx  # Landing page before MetaMask is connected
+│   ├── RegisterPage.jsx   # Registration form for new wallets
+│   ├── DonorPage.jsx      # Donor dashboard: post, fund, approve, dispute
+│   ├── AgencyPage.jsx     # Agency dashboard: my funded missions, mark delivered
+│   └── ArbiterPage.jsx    # Arbiter panel: treasury, resolve disputes
 │
 └── components/
-    ├── Navbar.jsx          # Top bar: app name, connected user name, role badge, address
-    ├── MissionFeed.jsx     # Global feed of all pending missions with pledge submission
-    └── SubmitPledgeForm.jsx # Agency bid form, checks if already pledged before showing
+    ├── Navbar.jsx          # Top bar: user name, role badge, wallet address
+    ├── MissionFeed.jsx     # Global pending mission feed with filtering/sorting
+    └── SubmitPledgeForm.jsx # Agency bid form with budget and duplicate checks
 ```
-
----
-
-## File-by-File Explanation
-
-### `src/main.jsx`
-Entry point. Wraps the entire app in `Web3Provider` so every component has access to wallet state. Mounts `react-hot-toast`'s `Toaster` for transaction notifications.
-
-### `src/App.jsx`
-Controls which screen to show based on wallet state:
-- No account → `ConnectWallet`
-- Account but not registered → `RegisterPage`
-- Registered Donor → `DonorPage` + `MissionFeed`
-- Registered Agency → `AgencyPage` + `MissionFeed`
-- UN Arbiter → `ArbiterPage` + `MissionFeed`
-
-The `Dashboard` component selects the role-specific page. `MissionFeed` is always shown below the dashboard for registered users.
-
-### `src/lib/web3.jsx`
-The core of the DApp. Provides `Web3Context` with:
-
-| Value | Description |
-|---|---|
-| `provider` | ethers.js `BrowserProvider` wrapping MetaMask |
-| `account` | Connected wallet address (lowercase) |
-| `instance` | ethers.js `Contract` object — used to call all contract functions |
-| `user` | On-chain user data: name, role, reputationScore, isRegistered |
-| `connecting` | Boolean — true while connecting |
-| `error` | String error message if connection fails |
-| `connect()` | Triggers MetaMask connection and contract setup |
-| `refreshUser()` | Re-fetches user data from chain (called after registration) |
-
-Contract ABI and address are loaded from `build/contracts/HumanAidContract.json` via the `@contracts` Vite alias — this file is generated by `truffle migrate`.
-
-### `src/lib/tx.js`
-`sendTx(txPromise, options)` — wraps every contract write call:
-1. Sets `loading` state to true
-2. Awaits the transaction promise (MetaMask signs and submits)
-3. Awaits `tx.wait()` — waits for the transaction to be mined in Ganache
-4. Shows a success toast
-5. Calls `onSuccess()` to trigger UI refresh
-6. On failure, extracts the revert reason from ethers error fields and shows an error toast
-
-### `src/lib/constants.js`
-Shared enums matching the smart contract:
-- `ROLES` — `UN_ARBITER(0)`, `DONOR(1)`, `RELIEF_AGENCY(2)`
-- `STATUS` — `PENDING(0)`, `IN_TRANSIT(1)`, `DELIVERED(2)`, `DISPUTED(3)`, `RESOLVED(4)`
-- `STATUS_LABELS` / `STATUS_BADGE` — human-readable labels and DaisyUI badge classes
-
-### `src/hooks/useMissions.js`
-Custom hook that fetches all missions from the contract:
-1. Calls `instance.nextMissionId()` to get the total count
-2. Fetches each mission in parallel via `instance.getMissionInfo(id)`
-3. Converts BigNumber budget/bid values to ETH strings using `ethers.formatEther`
-4. Subscribes to `provider.on('block', fetchAll)` — re-fetches on every new Ganache block
-5. Returns `{ missions, loading, refetch }`
-
-### `src/pages/ConnectWallet.jsx`
-Landing screen shown before MetaMask is connected. Has a single "Connect MetaMask" button that calls `connect()` from Web3Context. Shows error message if connection fails (e.g. contract not deployed).
-
-### `src/pages/RegisterPage.jsx`
-Shown after connecting if the address is not yet registered on-chain. Lets the user pick a name and role (Donor or Relief Agency), then calls `instance.registerUser(name, role)`. On success calls `refreshUser()` which re-fetches user data and transitions to the dashboard.
-
-### `src/pages/DonorPage.jsx`
-Donor-specific dashboard with three sections:
-
-**Post New Mission** — form calling `instance.postMission(category, budgetWei, region)`.
-
-**My Missions** — lists all missions where `mission.donor === account`:
-- Shows region, max budget, mission ID, and status badge
-- Pending missions: "View Pledges" button with badge showing pledge count; expands to list agency bids with Fund buttons calling `instance.fundMission(missionId, agency, { value: bidAmount })`
-- In Transit missions: shows escrow status, delivery confirmation from agency, and Approve/Dispute buttons
-
-**Approve Delivery** calls `instance.approveDelivery(id)` — releases funds to agency.
-**Dispute** calls `instance.disputeMission(id)` — escalates to arbiter.
-
-### `src/pages/AgencyPage.jsx`
-Agency-specific dashboard:
-- Shows reputation score; warns if below 40 (contract blocks pledging under 40)
-- Lists missions where `selectedAgency === account` and status is `IN_TRANSIT`
-- "Mark as Delivered" calls `instance.completeDelivery(id)` — notifies donor to approve
-
-### `src/pages/ArbiterPage.jsx`
-UN Arbiter panel (only the deployer address sees this):
-
-**Treasury** — fetches `instance.totalFees()` and displays accumulated platform fees. "Withdraw Fees" calls `instance.unWithdraw()` to send fees to the arbiter wallet.
-
-**Disputed Missions** — lists all missions with `DISPUTED` status. Two resolution buttons:
-- **Refund Donor** — calls `instance.resolveDispute(id, true)` → refunds donor, penalises agency reputation (-30)
-- **Pay Agency** — calls `instance.resolveDispute(id, false)` → pays agency, false alarm
-
-### `src/components/Navbar.jsx`
-Top navigation bar showing the app name with globe icon. When connected shows the registered user's name, role badge, and truncated wallet address.
-
-### `src/components/MissionFeed.jsx`
-Global read-only feed of all `PENDING` missions visible to all roles. Agencies see a `SubmitPledgeForm` inline on each card. Filterable by category and region, sorted by highest budget.
-
-### `src/components/SubmitPledgeForm.jsx`
-Bid submission form for agencies. On mount, fetches existing pledges via `instance.getMissionPledges(missionId)` and checks if the connected address has already pledged — shows "Already submitted a pledge" instead of the form to prevent contract revert errors. Validates bid does not exceed max budget before calling `instance.submitPledge(missionId, bidWei)`.
 
 ---
 
 ## Smart Contract Interaction Summary
 
-| User Action | Frontend Call | Contract Function |
-|---|---|---|
-| Register | `RegisterPage` | `registerUser(name, role)` |
-| Post mission | `DonorPage` | `postMission(category, budget, region)` |
-| Submit pledge | `SubmitPledgeForm` | `submitPledge(missionId, bidAmount)` |
-| Fund mission | `DonorPage` → PledgeCard | `fundMission(missionId, agency)` + ETH value |
-| Mark delivered | `AgencyPage` | `completeDelivery(missionId)` |
-| Approve delivery | `DonorPage` | `approveDelivery(missionId)` |
-| Dispute | `DonorPage` | `disputeMission(missionId)` |
-| Resolve dispute | `ArbiterPage` | `resolveDispute(missionId, agencyFault)` |
-| Withdraw fees | `ArbiterPage` | `unWithdraw()` |
+| User Action | Contract Function |
+|---|---|
+| Register | `registerUser(name, role)` |
+| Post mission | `postMission(category, budget, region)` |
+| Submit pledge | `submitPledge(missionId, bidAmount)` |
+| Fund mission | `fundMission(missionId, agency)` + ETH value |
+| Mark delivered | `completeDelivery(missionId)` |
+| Approve delivery | `approveDelivery(missionId)` |
+| Dispute | `disputeMission(missionId)` |
+| Resolve dispute | `resolveDispute(missionId, agencyFault)` |
+| Withdraw fees | `unWithdraw()` |
 
 ---
 
@@ -203,7 +226,7 @@ Bid submission form for agencies. On mount, fetches existing pledges via `instan
 | Solidity 0.8.16 | Smart contract |
 | Truffle 5.11.5 | Compile, migrate, test |
 | Ganache GUI | Local Ethereum blockchain (port 8545) |
-| MetaMask | Wallet, transaction signing |
+| MetaMask | Wallet and transaction signing |
 | ethers.js v6 | Blockchain interaction from React |
 | React 18 + Vite 5 | Frontend framework and dev server |
 | DaisyUI + Tailwind CSS | UI components (theme: forest) |
